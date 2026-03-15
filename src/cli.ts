@@ -395,6 +395,35 @@ export function createProgram(): Command {
       }
     });
 
+  // --- rate ---
+  program
+    .command("rate <list>")
+    .description("Force (re)run ordo rating calculation on a list")
+    .action(async (listName: string) => {
+      const db = getDb(getDbPath());
+      initSchema(db);
+      try {
+        const l = getActiveList(db, listName);
+        const incomplete = db
+          .prepare(
+            "SELECT COUNT(*) as count FROM matchups WHERE list_id = ? AND status != 'COMPLETE' AND status != 'SUPERSEDED'",
+          )
+          .get(l.id) as { count: number };
+        if (incomplete.count > 0) {
+          console.log(chalk.yellow(`Warning: ${incomplete.count} matchup(s) are not yet complete. Rating with available data.`));
+        }
+
+        const snapshot = await rateList(db, listName);
+        if (snapshot) {
+          console.log(`Ratings updated. Snapshot saved to ${snapshot.directory}`);
+        } else {
+          console.log("No completed matchups to rate.");
+        }
+      } finally {
+        closeDb();
+      }
+    });
+
   // --- ratings ---
   program
     .command("ratings <list>")
