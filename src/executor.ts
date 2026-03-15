@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import os from "os";
 import type Database from "better-sqlite3";
 import type { RatingList, Matchup, Batch, EngineVersion } from "./types.js";
 import { getVersionById, getEngineById } from "./engine.js";
@@ -44,6 +45,13 @@ export function buildFastchessArgs(
   for (const [key, val] of Object.entries(uciB)) {
     args.push(`option.${key}=${val}`);
   }
+
+  // Concurrency: use all available threads minus 1, divided by per-engine thread count
+  // Engines alternate turns so only one engine thinks per game at a time
+  const mergedUci = mergeUciOptions(engineA.engine_uci, mergeUciOptions(engineB.engine_uci, list.common_uci));
+  const threadsPerEngine = Math.max(1, parseInt(mergedUci["Threads"] ?? "1", 10) || 1);
+  const concurrency = Math.max(1, Math.floor((os.availableParallelism() - 1) / threadsPerEngine));
+  args.push("-concurrency", String(concurrency));
 
   // Common settings
   args.push("-each", `tc=${list.time_control}`);

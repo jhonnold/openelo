@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import os from "os";
 import Database from "better-sqlite3";
 import { getDb, initSchema, closeDb } from "../src/db.js";
 import { buildFastchessArgs } from "../src/executor.js";
@@ -58,6 +59,43 @@ describe("executor", () => {
       expect(args).toContain(`file=/tmp/out.pgn`);
       expect(args).toContain("-openings");
       expect(args).toContain(`file=/books/noob.epd`);
+
+      // Concurrency: (availableParallelism - 1) / Threads
+      const expectedConcurrency = Math.max(1, Math.floor((os.availableParallelism() - 1) / 1));
+      expect(args).toContain("-concurrency");
+      expect(args).toContain(String(expectedConcurrency));
+    });
+
+    it("should scale concurrency by Threads UCI option", () => {
+      const list: RatingList = {
+        id: 1,
+        name: "bullet",
+        variant: "standard",
+        time_control: "1+0.01",
+        opening_book: "/books/noob.epd",
+        common_uci: { Threads: "4", Hash: "256" },
+        adjudication: null,
+        games_per_matchup: 100,
+        batch_size: 10,
+        deleted_at: null,
+        created_at: "",
+      };
+
+      const engineA = {
+        id: 1, engine_id: 1, label: "17", binary_path: "/sf", created_at: "",
+        engine_name: "sf", engine_uci: null as Record<string, string> | null,
+      };
+      const engineB = {
+        id: 2, engine_id: 2, label: "1", binary_path: "/lc0", created_at: "",
+        engine_name: "lc0", engine_uci: null as Record<string, string> | null,
+      };
+
+      const args = buildFastchessArgs(list, engineA, engineB, "/tmp/out.pgn");
+      const concurrencyIdx = args.indexOf("-concurrency");
+      expect(concurrencyIdx).toBeGreaterThan(-1);
+      const concurrencyVal = parseInt(args[concurrencyIdx + 1], 10);
+      const expectedConcurrency = Math.max(1, Math.floor((os.availableParallelism() - 1) / 4));
+      expect(concurrencyVal).toBe(expectedConcurrency);
     });
 
     it("should apply adjudication settings", () => {
