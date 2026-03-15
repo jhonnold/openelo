@@ -39,8 +39,7 @@ export function createProgram(): Command {
   const program = new Command();
   program
     .name("openelo")
-    .description("CLI tool for managing chess engine rating lists")
-    .version("0.1.0");
+    .description("CLI tool for managing chess engine rating lists");
 
   // --- init ---
   program
