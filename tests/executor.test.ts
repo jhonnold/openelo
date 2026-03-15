@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import os from "os";
 import Database from "better-sqlite3";
 import { getDb, initSchema, closeDb } from "../src/db.js";
-import { buildFastchessArgs } from "../src/executor.js";
+import { buildFastchessArgs, computeConcurrency } from "../src/executor.js";
 import type { RatingList, EngineVersion, AdjudicationSettings } from "../src/types.js";
 
 describe("executor", () => {
@@ -42,7 +42,8 @@ describe("executor", () => {
         engine_uci: null as Record<string, string> | null,
       };
 
-      const args = buildFastchessArgs(list, engineA, engineB, "/tmp/out.pgn");
+      const concurrency = computeConcurrency(list.common_uci ?? {});
+      const args = buildFastchessArgs(list, engineA, engineB, "/tmp/out.pgn", concurrency);
 
       expect(args).toContain("-engine");
       expect(args).toContain(`cmd=/usr/bin/sf17`);
@@ -90,7 +91,8 @@ describe("executor", () => {
         engine_name: "lc0", engine_uci: null as Record<string, string> | null,
       };
 
-      const args = buildFastchessArgs(list, engineA, engineB, "/tmp/out.pgn");
+      const concurrency = computeConcurrency(list.common_uci ?? {});
+      const args = buildFastchessArgs(list, engineA, engineB, "/tmp/out.pgn", concurrency);
       const concurrencyIdx = args.indexOf("-concurrency");
       expect(concurrencyIdx).toBeGreaterThan(-1);
       const concurrencyVal = parseInt(args[concurrencyIdx + 1], 10);
@@ -125,7 +127,8 @@ describe("executor", () => {
         engine_name: "lc0", engine_uci: null as Record<string, string> | null,
       };
 
-      const args = buildFastchessArgs(list, engineA, engineB, "/tmp/out.pgn");
+      const concurrency = computeConcurrency(list.common_uci ?? {});
+      const args = buildFastchessArgs(list, engineA, engineB, "/tmp/out.pgn", concurrency);
       const argsStr = args.join(" ");
 
       expect(argsStr).toContain("-draw");
@@ -161,9 +164,29 @@ describe("executor", () => {
         engine_name: "lc0", engine_uci: null as Record<string, string> | null,
       };
 
-      const args = buildFastchessArgs(list, engineA, engineB, "/tmp/out.pgn");
+      const concurrency = computeConcurrency(list.common_uci ?? {});
+      const args = buildFastchessArgs(list, engineA, engineB, "/tmp/out.pgn", concurrency);
       expect(args).toContain("-variant");
       expect(args).toContain("fischerandom");
+    });
+  });
+
+  describe("computeConcurrency", () => {
+    it("should compute concurrency from Threads option", () => {
+      const result = computeConcurrency({ Threads: "4", Hash: "256" });
+      const expected = Math.max(1, Math.floor((os.availableParallelism() - 1) / 4));
+      expect(result).toBe(expected);
+    });
+
+    it("should default to 1 thread when Threads not specified", () => {
+      const result = computeConcurrency({});
+      const expected = Math.max(1, Math.floor((os.availableParallelism() - 1) / 1));
+      expect(result).toBe(expected);
+    });
+
+    it("should return at least 1", () => {
+      const result = computeConcurrency({ Threads: "9999" });
+      expect(result).toBeGreaterThanOrEqual(1);
     });
   });
 });

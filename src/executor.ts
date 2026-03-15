@@ -8,6 +8,7 @@ import { getListById } from "./list.js";
 import * as workspace from "./workspace.js";
 import fs from "fs";
 import path from "path";
+import { calibrateTcScaling, scaleTc } from "./calibration.js";
 
 export interface EngineInfo extends EngineVersion {
   engine_name: string;
@@ -24,11 +25,18 @@ export function getEngineInfo(db: Database.Database, versionId: number): EngineI
   };
 }
 
+export function computeConcurrency(uciOptions: Record<string, string>): number {
+  const threadsPerEngine = Math.max(1, parseInt(uciOptions["Threads"] ?? "1", 10) || 1);
+  return Math.max(1, Math.floor((os.availableParallelism() - 1) / threadsPerEngine));
+}
+
 export function buildFastchessArgs(
   list: RatingList,
   engineA: EngineInfo,
   engineB: EngineInfo,
   pgnOutPath: string,
+  concurrency: number,
+  tcOverride?: string,
 ): string[] {
   const args: string[] = [];
 
@@ -46,15 +54,10 @@ export function buildFastchessArgs(
     args.push(`option.${key}=${val}`);
   }
 
-  // Concurrency: use all available threads minus 1, divided by per-engine thread count
-  // Engines alternate turns so only one engine thinks per game at a time
-  const mergedUci = mergeUciOptions(engineA.engine_uci, mergeUciOptions(engineB.engine_uci, list.common_uci));
-  const threadsPerEngine = Math.max(1, parseInt(mergedUci["Threads"] ?? "1", 10) || 1);
-  const concurrency = Math.max(1, Math.floor((os.availableParallelism() - 1) / threadsPerEngine));
   args.push("-concurrency", String(concurrency));
 
   // Common settings
-  args.push("-each", `tc=${list.time_control}`);
+  args.push("-each", `tc=${tcOverride ?? list.time_control}`);
 
   // Use -rounds N -repeat to play 2*N games (each round = 2 games with color swap)
   // batch_size must be even (enforced at list creation)
@@ -160,7 +163,18 @@ export async function executeBatch(
     db.prepare("UPDATE matchups SET status = 'IN_PROGRESS' WHERE id = ?").run(matchup.id);
   }
 
-  const args = buildFastchessArgs(list, engineA, engineB, batchPgnPath);
+  const mergedUci = mergeUciOptions(engineA.engine_uci, mergeUciOptions(engineB.engine_uci, list.common_uci));
+  const concurrency = computeConcurrency(mergedUci);
+
+  // Calibrate TC for concurrency-induced CPU slowdown
+  const factor = await calibrateTcScaling(engineA, engineB, concurrency, list.common_uci);
+  const tc = factor > 1.0 ? scaleTc(list.time_control, factor) : undefined;
+
+  if (factor > 1.0) {
+    console.log(`  TC scaled ${factor.toFixed(2)}x: ${list.time_control} → ${tc}`);
+  }
+
+  const args = buildFastchessArgs(list, engineA, engineB, batchPgnPath, concurrency, tc);
   const result = await runFastchess(args, workspace.getListBatchesDir(list.name, wsBase));
 
   if (result.success) {
