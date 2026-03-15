@@ -20,7 +20,7 @@ import {
 } from "./engine.js";
 import { createList, getActiveList, getActiveLists, softDeleteList, getListEnrollments } from "./list.js";
 import { enrollEngine, performVersionReplacement, performDrop, getListsWithEngine } from "./enrollment.js";
-import { getMatchupsForList, getPendingBatches } from "./scheduler.js";
+import { getMatchupsForList, getPendingBatches, scheduleMatchups } from "./scheduler.js";
 import { runExecution } from "./runner.js";
 import { rateList, getLatestSnapshot, getSnapshots } from "./rater.js";
 
@@ -78,8 +78,9 @@ export function createProgram(): Command {
             console.log(`Triggering version replacement on ${enrolledLists.length} list(s)...`);
             for (const list of enrolledLists) {
               performVersionReplacement(db, name, list.name, opts.version);
+              const { matchupsCreated } = scheduleMatchups(db, list.name);
+              console.log(`${matchupsCreated} new matchup(s) scheduled for list "${list.name}". Run 'openelo run' to execute.`);
             }
-            await runExecution(db);
           }
         } else {
           addEngine(db, name, binaryPath, opts.version, uciOptions ?? undefined);
@@ -309,12 +310,16 @@ export function createProgram(): Command {
         if (result.version_changed) {
           console.log(`Updating "${engineName}" to new version on list "${listName}".`);
           performVersionReplacement(db, engineName, listName, opts.version);
-          await runExecution(db, listName);
         } else if (result.version_changed === false) {
           console.log(`"${engineName}" is already enrolled at the same version. No changes.`);
+          return;
         } else {
           console.log(`Enrolled "${engineName}" in list "${listName}".`);
-          await runExecution(db, listName);
+        }
+
+        const { matchupsCreated } = scheduleMatchups(db, listName);
+        if (matchupsCreated > 0) {
+          console.log(`${matchupsCreated} new matchup(s) scheduled for list "${listName}". Run 'openelo run' to execute.`);
         }
       } finally {
         closeDb();

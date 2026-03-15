@@ -3,7 +3,6 @@ import type { Batch, Matchup } from "./types.js";
 import { acquireLock, releaseLock } from "./lock.js";
 import { recoverCrashedBatches } from "./recovery.js";
 import {
-  scheduleMatchups,
   getPendingBatches,
   getMatchup,
   getBatchesForMatchup,
@@ -62,12 +61,6 @@ export async function runExecution(
 
     for (const list of lists) {
       if (shutdownRequested) break;
-
-      // Schedule any needed matchups
-      const { matchupsCreated } = scheduleMatchups(db, list.name);
-      if (matchupsCreated > 0) {
-        console.log(`Scheduled ${matchupsCreated} new matchup(s) for list "${list.name}".`);
-      }
 
       // Get active (non-superseded) matchups, process one at a time
       const matchups = getMatchupsForList(db, list.name);
