@@ -32,7 +32,7 @@ describe("rater", () => {
     expect(args).toContain("-p");
     expect(args).toContain("/tmp/combined.pgn");
     expect(args).toContain("-a");
-    expect(args).toContain("0.0");
+    expect(args).toContain("3500");
   });
 
   it("should create and retrieve a snapshot", () => {

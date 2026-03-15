@@ -9,15 +9,14 @@ import path from "path";
 export function buildOrdoArgs(combinedPgnPath: string, outputDir: string): string[] {
   return [
     "-p", combinedPgnPath,
-    "-a", "0.0",
+    "-a", "3500",
     "-W",
     "-n", "8",
-    "--anchor", "first",
     "-s", "1000",
     "-U", "0,1,2,3,4,5",
     "-o", path.join(outputDir, "ratings.txt"),
-    "-J", path.join(outputDir, "ratings.csv"),
-    "-c", path.join(outputDir, "crosstable.txt"),
+    "-c", path.join(outputDir, "ratings.csv"),
+    "-j", path.join(outputDir, "crosstable.txt"),
   ];
 }
 
