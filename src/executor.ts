@@ -105,9 +105,9 @@ export function getActiveChildProcess(): ReturnType<typeof spawn> | null {
   return activeChildProcess;
 }
 
-export function runFastchess(args: string[]): Promise<{ success: boolean; error?: string }> {
+export function runFastchess(args: string[], cwd?: string): Promise<{ success: boolean; error?: string }> {
   return new Promise((resolve) => {
-    const proc = spawn("fastchess", args, { stdio: ["ignore", "pipe", "pipe"] });
+    const proc = spawn("fastchess", args, { stdio: ["ignore", "pipe", "pipe"], cwd });
     activeChildProcess = proc;
     let stderr = "";
 
@@ -153,7 +153,7 @@ export async function executeBatch(
   }
 
   const args = buildFastchessArgs(list, engineA, engineB, batchPgnPath);
-  const result = await runFastchess(args);
+  const result = await runFastchess(args, workspace.getListBatchesDir(list.name, wsBase));
 
   if (result.success) {
     db.prepare("UPDATE batches SET status = 'COMPLETE', pgn_path = ? WHERE id = ?").run(batchPgnPath, batch.id);
