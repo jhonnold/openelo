@@ -25,9 +25,10 @@ export function getEngineInfo(db: Database.Database, versionId: number): EngineI
   };
 }
 
-export function computeConcurrency(uciOptions: Record<string, string>): number {
+export function computeConcurrency(uciOptions: Record<string, string>, availableThreads?: number): number {
   const threadsPerEngine = Math.max(1, parseInt(uciOptions["Threads"] ?? "1", 10) || 1);
-  return Math.max(1, Math.floor((os.availableParallelism() - 1) / threadsPerEngine));
+  const systemThreads = availableThreads ?? (os.availableParallelism() - 1);
+  return Math.max(1, Math.floor(systemThreads / threadsPerEngine));
 }
 
 export function buildFastchessArgs(
@@ -146,6 +147,7 @@ export async function executeBatch(
   db: Database.Database,
   batch: Batch,
   wsBase?: string,
+  availableThreads?: number,
 ): Promise<boolean> {
   const matchup = getMatchup(db, batch.matchup_id);
   const list = getListById(db, matchup.list_id);
@@ -164,7 +166,7 @@ export async function executeBatch(
   }
 
   const mergedUci = mergeUciOptions(engineA.engine_uci, mergeUciOptions(engineB.engine_uci, list.common_uci));
-  const concurrency = computeConcurrency(mergedUci);
+  const concurrency = computeConcurrency(mergedUci, availableThreads);
 
   // Calibrate TC for concurrency-induced CPU slowdown
   const factor = await calibrateTcScaling(engineA, engineB, concurrency, list.common_uci);

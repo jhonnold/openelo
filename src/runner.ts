@@ -1,3 +1,4 @@
+import os from "os";
 import type Database from "better-sqlite3";
 import type { Batch, Matchup } from "./types.js";
 import { acquireLock, releaseLock } from "./lock.js";
@@ -30,6 +31,7 @@ export async function runExecution(
   db: Database.Database,
   listName?: string,
   wsBase?: string,
+  availableThreads?: number,
 ): Promise<void> {
   const lockPath = getLockPath(wsBase);
 
@@ -48,6 +50,14 @@ export async function runExecution(
     requestShutdown();
   };
   process.on("SIGINT", sigintHandler);
+
+  if (availableThreads !== undefined && availableThreads > os.availableParallelism()) {
+    console.log(
+      chalk.yellow(
+        `Warning: --concurrency ${availableThreads} exceeds available system threads (${os.availableParallelism()}).`,
+      ),
+    );
+  }
 
   try {
     // Crash recovery
@@ -84,7 +94,7 @@ export async function runExecution(
         if (shutdownRequested) break;
 
         // Process all batches for this matchup (with retries) before moving to next
-        await processMatchup(db, matchup, wsBase);
+        await processMatchup(db, matchup, wsBase, availableThreads);
 
         // After matchup completes, consolidate (even during shutdown — spec requires it)
         if (isMatchupComplete(db, matchup.id)) {
@@ -112,6 +122,7 @@ async function processMatchup(
   db: Database.Database,
   matchup: Matchup,
   wsBase?: string,
+  availableThreads?: number,
 ): Promise<void> {
   // Re-fetch pending/failed batches for this matchup until none remain
   // This handles retries: failed batches stay in the queue and get re-attempted
@@ -135,7 +146,7 @@ async function processMatchup(
         `  Batch ${batch.batch_number}/${batchTotal.count} for matchup #${matchup.id}...`,
       );
 
-      const success = await executeBatch(db, batch, wsBase);
+      const success = await executeBatch(db, batch, wsBase, availableThreads);
 
       if (!success) {
         console.log(chalk.red(`  Batch ${batch.batch_number} failed. Will retry.`));

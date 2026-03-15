@@ -188,5 +188,17 @@ describe("executor", () => {
       const result = computeConcurrency({ Threads: "9999" });
       expect(result).toBeGreaterThanOrEqual(1);
     });
+
+    it("should use custom availableThreads when provided", () => {
+      const result = computeConcurrency({ Threads: "4" }, 16);
+      // floor(16 / 4) = 4
+      expect(result).toBe(4);
+    });
+
+    it("should floor to 1 when availableThreads is very low", () => {
+      const result = computeConcurrency({ Threads: "4" }, 2);
+      // floor(2 / 4) = floor(0.5) = 0 → clamped to 1
+      expect(result).toBe(1);
+    });
   });
 });

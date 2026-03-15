@@ -351,11 +351,12 @@ export function createProgram(): Command {
   program
     .command("run [list]")
     .description("Resume execution of pending batches (blocks; all lists if omitted)")
-    .action(async (listName?: string) => {
+    .option("--concurrency <n>", "Max system threads available for engine concurrency", parseInt)
+    .action(async (listName: string | undefined, opts: { concurrency?: number }) => {
       const db = getDb(getDbPath());
       initSchema(db);
       try {
-        await runExecution(db, listName);
+        await runExecution(db, listName, undefined, opts.concurrency);
       } finally {
         closeDb();
       }
