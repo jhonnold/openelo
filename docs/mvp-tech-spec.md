@@ -88,7 +88,7 @@ A point-in-time capture of all ordo outputs for a rating list.
 
 ## Pipeline
 
-When an engine is enrolled or a new version is registered, the following pipeline executes automatically.
+When an engine is enrolled or a new version is registered, matchups are scheduled automatically. The user then runs `openelo run` to execute them.
 
 ### Step 1: Schedule
 
@@ -98,7 +98,7 @@ Example: 1000 games per matchup, batch size 10 = 100 batches per matchup.
 
 ### Step 2: Execute
 
-Process the batch queue sequentially (one fastchess invocation at a time). For each batch:
+Process the batch queue. Fastchess runs with concurrency based on available system threads (auto-detected or set via `--concurrency`). When running with concurrency > 1, time controls are scaled up based on NPS benchmarking to compensate for CPU contention. For each batch:
 
 1. Build the fastchess command from the rating list config + engine configs
 2. Run fastchess as a child process
@@ -122,7 +122,9 @@ After all matchups for a rating list are complete (full round-robin satisfied):
 
 ### Execution Model
 
-The CLI uses a **blocking execution model**. Commands like `openelo enroll`, `openelo engine add` (when the engine is already enrolled), and `openelo run` block the terminal while processing batches. Ctrl+C (SIGINT) triggers graceful shutdown: finish the current batch, consolidate if a matchup just completed, then exit. `openelo run` resumes any remaining queued work.
+The CLI uses a **non-blocking model** for most commands. Commands like `openelo enroll` and `openelo engine add` schedule matchups and return immediately — they do not auto-execute batches. The user must run `openelo run` separately to execute pending work.
+
+`openelo run` is the only blocking command. It processes all pending batches and blocks the terminal until complete. Ctrl+C (SIGINT) triggers graceful shutdown: finish the current batch, consolidate if a matchup just completed, then exit. Running `openelo run` again resumes any remaining queued work.
 
 There is no background daemon, forked process, or `openelo stop` command.
 
@@ -143,8 +145,8 @@ When a new version of an already-enrolled engine is registered:
 1. Triggered automatically on **all lists** where the engine is enrolled
 2. All existing matchups involving that engine are marked **SUPERSEDED** — their PGNs are moved to an archive directory
 3. New matchups are created for the new version vs. every other enrolled engine
-4. Batches are generated and execution begins automatically (blocks until all lists are processed)
-5. Once all new matchups for a list complete, ordo is re-run with only current matchup PGNs
+4. Batches are generated and the user is prompted to run `openelo run` to execute them
+5. Once all new matchups for a list complete (during `openelo run`), ordo is re-run with only current matchup PGNs
 
 ### Drop Flow
 
@@ -157,8 +159,6 @@ When an engine is dropped from a list (`openelo drop`):
 
 ```
 Matchup:  PENDING -> IN_PROGRESS -> COMPLETE
-                         |
-                      FAILED -> (retry) -> IN_PROGRESS
 
           Any state -> SUPERSEDED (when engine version is replaced or engine is dropped)
 
@@ -188,14 +188,15 @@ openelo list show <name>                              # Show config, enrollments
 openelo list remove <name>                            # Soft-delete a rating list (preserves all data on disk)
 
 # Enrollment
-openelo enroll <engine> <list> [--version <v>]        # Add engine to a list (blocks, auto-runs)
+openelo enroll <engine> <list> [--version <v>]        # Add engine to a list (schedules matchups)
 openelo drop <engine> <list>                          # Remove engine from a list (supersedes + re-rates)
 
 # Execution & status
 openelo status [<list>]                               # Progress: pending/running/complete matchups (all lists if omitted)
-openelo run [<list>]                                  # Resume execution of pending batches (blocks; all lists if omitted)
+openelo run [<list>] [--concurrency <n>]              # Execute pending batches (blocks; all lists if omitted)
 
 # Results
+openelo rate <list>                                   # Force (re)run ordo rating calculation
 openelo ratings <list>                                # Show latest rating snapshot
 openelo history <list>                                # Show historical rating snapshots
 openelo export <list>                                 # Export PGNs, ratings CSV, cross-table
@@ -211,7 +212,7 @@ openelo export <list>                                 # Export PGNs, ratings CSV
 ### Version registration behavior
 
 - `openelo engine add stockfish ./path/to/sf17 --version "17"` — if "stockfish" doesn't exist, creates engine + first version
-- If "stockfish" already exists, adds a new version — this automatically triggers version replacement on all lists where stockfish is enrolled and blocks until all execution completes
+- If "stockfish" already exists, adds a new version — this automatically triggers version replacement on all lists where stockfish is enrolled and schedules new matchups (run `openelo run` to execute)
 - If the version label already exists for that engine, the command is rejected
 
 ### Graceful shutdown
@@ -249,9 +250,9 @@ All structured state: engine registry, list configs, enrollments, matchups, batc
   snapshots/
     <list>/
       <timestamp>/                                         # Snapshot directory
-        ratings.csv                                        # Ordo rating list
+        ratings.txt                                        # Ordo verbose output
+        ratings.csv                                        # Ordo rating list (CSV)
         crosstable.txt                                     # Ordo cross-table
-        ...                                                # Any other ordo output files
 ```
 
 Engine binaries are not copied — the DB stores the user-provided path.
@@ -275,7 +276,7 @@ Engine binaries are not copied — the DB stores the user-provided path.
 
 - No web UI or web publishing
 - No distributed execution across hosts
-- No concurrent match execution (one batch at a time)
+- No distributed concurrent execution across hosts (local concurrency is supported via `--concurrency`)
 - No SPRT or adaptive game counts
 - No opening book management (fastchess owns this)
 - No automatic engine discovery or UCI probing
@@ -291,6 +292,6 @@ These features are out of scope for MVP but the architecture should not preclude
 | 1 | **Web publishing** | Static site or API serving ratings, cross-tables, PGN downloads, historical snapshots. Full transparency: match configs, game counts, all artifacts. |
 | 2 | **Distributed workers** | Batches become jobs dispatched to remote hosts. The batch abstraction already supports this — each batch is self-contained with all info needed to execute independently. |
 | 3 | **Web management UI** | Full CRUD for engines, lists, enrollments via browser. |
-| 4 | **Concurrent execution** | Multiple batches running in parallel on multi-core machines. |
+| 4 | **Distributed concurrent execution** | Batches dispatched to multiple machines in parallel. |
 
 **Key architectural invariant**: The batch is the unit of distribution. Each batch contains everything needed to execute independently (engine configs, UCI options, opening book, TC, game count). The transition from local sequential to distributed parallel execution is a transport layer change, not a restructuring.

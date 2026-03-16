@@ -28,11 +28,12 @@ src/
   enrollment.ts   # Enroll/drop + version replacement logic
   scheduler.ts    # Matchup + batch generation (round-robin)
   executor.ts     # Fastchess batch execution, PGN consolidation
+  calibration.ts  # NPS benchmarking, TC scaling under concurrency
   rater.ts        # Ordo integration, snapshot management
   recovery.ts     # Crash recovery (RUNNING → PENDING)
   runner.ts       # Execution loop, graceful shutdown, SIGINT
   index.ts        # Entry point
-tests/            # One test file per module, uses in-memory SQLite
+tests/            # One test file per module + integration.test.ts, uses in-memory SQLite
 ```
 
 ## Key Conventions
